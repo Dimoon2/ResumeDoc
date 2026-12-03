@@ -26,6 +26,19 @@ function extractErrorMessage(payload: unknown): string {
   return "No se pudo completar la solicitud.";
 }
 
+type SessionExpiredListener = () => void;
+
+const sessionExpiredListeners = new Set<SessionExpiredListener>();
+
+export function onSessionExpired(listener: SessionExpiredListener): () => void {
+  sessionExpiredListeners.add(listener);
+  return () => sessionExpiredListeners.delete(listener);
+}
+
+function notifySessionExpired(): void {
+  sessionExpiredListeners.forEach((listener) => listener());
+}
+
 let refreshPromise: Promise<boolean> | null = null;
 
 async function tryRefreshSession(): Promise<boolean> {
@@ -60,11 +73,14 @@ async function baseFetch(
     credentials: "include",
   });
 
-  if (response.status === 401 && allowRefresh && !path.startsWith("/auth/")) {
-    const refreshed = await tryRefreshSession();
-    if (refreshed) {
-      return baseFetch(path, init, false);
+  if (response.status === 401 && !path.startsWith("/auth/")) {
+    if (allowRefresh) {
+      const refreshed = await tryRefreshSession();
+      if (refreshed) {
+        return baseFetch(path, init, false);
+      }
     }
+    notifySessionExpired();
   }
 
   if (!response.ok) {
