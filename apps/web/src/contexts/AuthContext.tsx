@@ -7,7 +7,9 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useNavigate } from "react-router-dom";
 import { authService } from "../services/authService";
+import { onSessionExpired } from "../services/apiClient";
 import type { AuthUser, LoginCredentials, RegisterData } from "../types/auth";
 
 interface AuthContextValue {
@@ -23,6 +25,7 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const navigate = useNavigate();
 
   useEffect(() => {
     // Recupera únicamente la sesión de demostración al recargar.
@@ -31,6 +34,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then((session) => setUser(session?.user ?? null))
       .finally(() => setIsLoading(false));
   }, []);
+
+  useEffect(() => {
+    const unsubscribe = onSessionExpired(async () => {
+      try {
+        await authService.logout();
+      } catch {
+        // Ignorar errores de red al cerrar sesión; limpiamos el estado local de todas formas.
+      }
+      setUser(null);
+      navigate("/login", { replace: true });
+    });
+    return unsubscribe;
+  }, [navigate]);
 
   const login = useCallback(async (credentials: LoginCredentials) => {
     const response = await authService.login(credentials);
@@ -43,9 +59,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    await authService.logout();
+    try {
+      await authService.logout();
+    } catch {
+      // Ignorar errores de red al cerrar sesión; limpiamos el estado local de todas formas.
+    }
     setUser(null);
-  }, []);
+    navigate("/login", { replace: true });
+  }, [navigate]);
 
   const value = useMemo(
     () => ({ user, isLoading, login, register, logout }),
